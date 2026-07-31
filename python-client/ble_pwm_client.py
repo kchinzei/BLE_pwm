@@ -85,12 +85,26 @@ async def print_client_status(client: BleakClient):
             print(f"  [Characteristic] {char.uuid} ({char.properties})")
 
 
-async def find_device(name: str, address: Optional[str]):
+async def find_device(uuid: str, name: Optional[str], address: Optional[str]):
     if address:
         print(f"Looking for device at address {address} ...")
         return await BleakScanner.find_device_by_address(address, timeout=SCAN_TIMEOUT)
-    print(f'Scanning for "{name}" ...')
-    return await BleakScanner.find_device_by_name(name, timeout=SCAN_TIMEOUT)
+
+    if name:
+        print(f'Scanning for name "{name}" ...')
+        return await BleakScanner.find_device_by_name(name, timeout=SCAN_TIMEOUT)
+
+    # Default: match by advertised service UUID rather than name. The
+    # current firmware's NimBLE 2.x advertising setup broadcasts the
+    # service UUID reliably but not always a name field, so this is the
+    # robust default (confirmed working via scan_diag.py).
+    print(f"Scanning for a device advertising service {uuid} ...")
+    found = await BleakScanner.discover(timeout=SCAN_TIMEOUT, return_adv=True)
+    for device, adv in found.values():
+        uuids = [u.lower() for u in (adv.service_uuids or [])]
+        if uuid.lower() in uuids:
+            return device
+    return None
 
 
 async def interactive_loop(client: BleakClient):
@@ -144,7 +158,8 @@ async def main():
 
     looping = True
     while looping:
-        device = await find_device(args.name, args.address)
+        device = await find_device(SERVICE_UUID, args.name, args.address)
+        # device = await find_device(args.name, args.address)
         if device is None:
             print(f"Device not found within {SCAN_TIMEOUT}s, retrying...")
             await asyncio.sleep(RESCAN_DELAY)
