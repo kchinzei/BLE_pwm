@@ -47,7 +47,7 @@
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
 #include <Adafruit_NeoPixel.h>
- 
+
 // ---------------------------------------------------------------------
 // Atomic PWM Base wiring / PWM configuration
 // ---------------------------------------------------------------------
@@ -74,7 +74,7 @@ Adafruit_NeoPixel statusLed(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
 // ---------------------------------------------------------------------
 // BLE identifiers
 // ---------------------------------------------------------------------
-static const char* DEVICE_NAME    = "AtomS3-PWM";
+static const char* DEVICE_NAME    = "Beacon"; // "HMRI-KCHIN-PWM";
 static const char* SERVICE_UUID   = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
 static const char* PWM_CHAR_UUID  = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
  
@@ -131,7 +131,21 @@ static void publishCharacteristicValue(uint8_t percent) {
         pPwmChar->notify();
     }
 }
- 
+
+// ---------------------------------------------------------------------
+// ESP Mac addr shifter
+// ---------------------------------------------------------------------
+
+#include <esp_bt.h> // Required for mac address access
+
+static void shift_bt_mac_addr(uint8_t delta) {
+  // OPTIONAL: Shift the base MAC address slightly to trick the phone's cache
+  uint8_t mac[6];
+  esp_read_mac(mac, ESP_MAC_BT);
+  mac[5] = mac[5] + delta; // Increment the last byte
+  esp_base_mac_addr_set(mac);
+}
+
 // ---------------------------------------------------------------------
 // BLE server / characteristic callbacks
 // ---------------------------------------------------------------------
@@ -181,15 +195,17 @@ void setupPwm() {
     ledcAttachPin(PWM_PIN, PWM_CHANNEL);
     applyPwm(0);
 }
- 
+
 void setupBle() {
+    shift_bt_mac_addr(1);
     NimBLEDevice::init(DEVICE_NAME);
  
     pServer = NimBLEDevice::createServer();
     pServer->setCallbacks(new ServerCallbacks());
  
     NimBLEService* pService = pServer->createService(SERVICE_UUID);
- 
+    pServer->advertiseOnDisconnect(true);
+
     pPwmChar = pService->createCharacteristic(
         PWM_CHAR_UUID,
         NIMBLE_PROPERTY::READ |
@@ -206,7 +222,7 @@ void setupBle() {
     pServer->start();
  
     NimBLEAdvertising* pAdvertising = NimBLEDevice::getAdvertising();
-    // pAdvertising->addServiceUUID(SERVICE_UUID);
+    pAdvertising->addServiceUUID(SERVICE_UUID);
     pAdvertising->setName(DEVICE_NAME);
     // Helps some phones/tablets connect faster.
     pAdvertising->enableScanResponse(true);

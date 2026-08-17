@@ -150,7 +150,7 @@ async def main():
         type=int,
         help="Duty cycle 0-100 to set once, then exit. Omit for interactive mode.",
     )
-    parser.add_argument("--name", default=DEVICE_NAME, help="BLE device name to scan for")
+    parser.add_argument("--name", default=None, help="BLE device name to scan for")
     parser.add_argument("--address", default=None, help="Connect by address instead of scanning by name")
     args = parser.parse_args()
 

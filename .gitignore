@@ -4,6 +4,8 @@ Makefile
 cmake_install.cmake
 *.out
 .ssh/
+.pio
+.vscode
 
 # Python
 # https://github.com/github/gitignore/blob/main/Python.gitignore
