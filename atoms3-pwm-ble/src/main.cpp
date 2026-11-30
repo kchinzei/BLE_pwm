@@ -44,14 +44,22 @@
  */
 
 
+#ifdef USE_QTPY_M5
+#include "QtPyM5.h"
+#else
 #include <M5Unified.h>
+#endif
 #include <NimBLEDevice.h>
 #include <Adafruit_NeoPixel.h>
 
 // ---------------------------------------------------------------------
 // Atomic PWM Base wiring / PWM configuration
 // ---------------------------------------------------------------------
-static constexpr uint8_t  PWM_PIN        = 5;      // Atomic PWM Base SIGNAL pin (G5)
+#ifdef USE_QTPY_M5
+static constexpr uint8_t PWM_PIN = TX;  // QT Py ESP32 Pico: GPIO32
+#else
+static constexpr uint8_t PWM_PIN = 5;   // AtomS3 Lite: G5 = Atomic PWM Base SIGNAL pin (G5)
+#endif
 static constexpr uint32_t PWM_FREQ_HZ    = 10000;   // 10 kHz, matches M5Stack reference example
 static constexpr uint8_t  PWM_RESOLUTION = 10;      // 10-bit -> duty range 0-1023
 static constexpr uint32_t PWM_DUTY_MAX   = (1u << PWM_RESOLUTION) - 1;
@@ -67,7 +75,11 @@ static constexpr uint8_t  PWM_CHANNEL    = 0;
 // double check the pin against the M5Stack schematic for your revision
 // (some tooling references G38 for this same LED) and adjust below.
 // ---------------------------------------------------------------------
-static constexpr uint8_t LED_PIN   = 35;
+#ifdef USE_QTPY_M5
+static constexpr uint8_t LED_PIN = PIN_NEOPIXEL;  // QT Py ESP32 Pico: GPIO5
+#else
+static constexpr uint8_t LED_PIN = 35;            // AtomS3 Lite: GPIO35
+#endif
 static constexpr uint8_t LED_COUNT = 1;
 Adafruit_NeoPixel statusLed(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
  
@@ -84,7 +96,7 @@ NimBLECharacteristic* pPwmChar       = nullptr;
 // Shared state, written from the BLE callback (NimBLE host task) and
 // read from loop(). Marked volatile since it crosses task boundaries;
 // values are single bytes so this is safe without an extra mutex.
-volatile uint8_t currentPercent = 0;
+volatile uint8_t currentPercent = 25;
 volatile bool    valueDirty     = true;   // triggers first PWM/LED update
 volatile bool    bleConnected   = false;
  
@@ -109,7 +121,7 @@ static void applyPwm(uint8_t percent) {
 static void updateStatusLed(uint8_t percent) {
     // Scale brightness so 0% is dim (not fully off, so state is still visible)
     // and 100% is full brightness.
-    uint8_t level = 20 + static_cast<uint8_t>((percent * (255 - 20)) / 100);
+    uint8_t level = 10 + static_cast<uint8_t>((percent * (255 - 10)) / 100);
  
     uint32_t color;
     if (!bleConnected) {
@@ -119,6 +131,7 @@ static void updateStatusLed(uint8_t percent) {
         uint8_t blue  =        (percent * 255) / 100;
         color = statusLed.Color(0, green, blue);
     }
+    statusLed.setBrightness(level);
     statusLed.setPixelColor(0, color);
     statusLed.show();
 }
@@ -258,8 +271,9 @@ void loop() {
     // duty cycle through 0/25/50/75/100%, useful for a bench test with
     // no BLE central connected. Remove this block if not wanted.
     if (M5.BtnA.wasPressed()) {
-        uint8_t next = currentPercent + 25;
-        currentPercent = (next > 100) ? 0 : next;
+        currentPercent *= 2;
+        if (currentPercent == 0) currentPercent = 25;
+        if (currentPercent > 100) currentPercent = 0;
         valueDirty = true;
         Serial.printf("[BTN] PWM set to %u%%\n", currentPercent);
     }
