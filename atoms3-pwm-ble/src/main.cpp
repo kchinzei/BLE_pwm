@@ -116,9 +116,67 @@ static void applyPwm(uint8_t percent) {
     uint32_t duty = (static_cast<uint32_t>(percent) * PWM_DUTY_MAX) / 100;
     ledcWrite(PWM_CHANNEL, duty);
 }
- 
-// Update the status LED: color = connection state, brightness = duty %.
+
+// Status LED timing parameters (ms).
+static constexpr uint32_t LED_BLINK_ON_MS  = 200;
+static constexpr uint32_t LED_BLINK_OFF_MS = 200;
+static constexpr uint32_t LED_CYCLE_MS     = 2000;
+static constexpr uint8_t  LED_BRIGHTNESS   = 50;
+
+// Update the status LED without blocking.
 static void updateStatusLed(uint8_t percent) {
+    static uint32_t cycleStart = 0;
+    static uint8_t prevBlinkCount = 255;
+    static uint32_t prevColor = UINT32_MAX;
+
+    const uint32_t now = millis();
+
+    // Select color according to BLE connection state.
+    const uint32_t baseColor = bleConnected
+        ? statusLed.Color(0, 255, 0)    // Green: connected
+        : statusLed.Color(255, 190, 0); // Yellow: disconnected
+
+    // Determine blink count (4 means continuous lighting).
+    const uint8_t blinkCount = (percent >= 75)
+        ? 4 : (percent / 25) + 1;
+
+    // Restart the cycle when the blink pattern changes.
+    if (blinkCount != prevBlinkCount) {
+        cycleStart = now;
+        prevBlinkCount = blinkCount;
+    }
+
+    const uint32_t blinkPeriod =
+        LED_BLINK_ON_MS + LED_BLINK_OFF_MS;
+
+    uint32_t elapsed = now - cycleStart;
+
+    // Advance to the current cycle.
+    if (elapsed >= LED_CYCLE_MS) {
+        cycleStart +=
+            (elapsed / LED_CYCLE_MS) * LED_CYCLE_MS;
+        elapsed = now - cycleStart;
+    }
+
+    // Determine whether the LED should be on.
+    const bool ledOn =
+        (blinkCount == 4) ||
+        (elapsed < blinkCount * blinkPeriod &&
+         elapsed % blinkPeriod < LED_BLINK_ON_MS);
+
+    const uint32_t color = ledOn ? baseColor : 0;
+
+    // Update the physical LED only when necessary.
+    if (color != prevColor) {
+        statusLed.setBrightness(LED_BRIGHTNESS);
+        statusLed.setPixelColor(0, color);
+        statusLed.show();
+        prevColor = color;
+    }
+}
+
+// Update the status LED: color = connection state, brightness = duty %.
+static void updateStatusLed_color(uint8_t percent) {
     // Scale brightness so 0% is dim (not fully off, so state is still visible)
     // and 100% is full brightness.
     uint8_t level = 10 + static_cast<uint8_t>((percent * (255 - 10)) / 100);
@@ -280,10 +338,11 @@ void loop() {
  
     if (valueDirty) {
         applyPwm(currentPercent);
-        updateStatusLed(currentPercent);
         publishCharacteristicValue(currentPercent);
         valueDirty = false;
     }
+
+    updateStatusLed(currentPercent);
  
     delay(20);
 }
